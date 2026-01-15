@@ -143,6 +143,19 @@ describe("createBuiltinAgents with model overrides", () => {
     expect(agents.oracle.prompt).toContain(TEST_ENCODED_CONTENT)
   })
 
+  test("handles malformed percent-encoding in file URI with warning", () => {
+    // #given - malformed percent-encoding (incomplete escape sequence)
+    const overrides = {
+      oracle: { prompt_append: "file://my%prompt.md" },
+    }
+
+    // #when
+    const agents = createBuiltinAgents([], overrides, TEST_DIR)
+
+    // #then
+    expect(agents.oracle.prompt).toContain("[WARNING: Malformed file URI (invalid percent-encoding): file://my%prompt.md]")
+  })
+
   test("non-model overrides are still applied after factory rebuild", () => {
     // #given
     const overrides = {

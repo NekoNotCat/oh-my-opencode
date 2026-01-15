@@ -125,15 +125,24 @@ function mergeAgentConfig(
   if (prompt_append && merged.prompt) {
     let resolved = prompt_append
     if (prompt_append.startsWith("file://")) {
-      const path = decodeURIComponent(prompt_append.slice(7))
-      const abs = path.startsWith("~/")
-        ? resolve(homedir(), path.slice(2))
-        : isAbsolute(path)
-          ? path
-          : resolve(configDir ?? process.cwd(), path)
-      resolved = existsSync(abs)
-        ? readFileSync(abs, "utf-8")
-        : `[WARNING: Could not resolve file URI: ${prompt_append}]`
+      let path: string
+      try {
+        path = decodeURIComponent(prompt_append.slice(7))
+      } catch {
+        resolved = `[WARNING: Malformed file URI (invalid percent-encoding): ${prompt_append}]`
+        path = ""
+      }
+
+      if (path) {
+        const abs = path.startsWith("~/")
+          ? resolve(homedir(), path.slice(2))
+          : isAbsolute(path)
+            ? path
+            : resolve(configDir ?? process.cwd(), path)
+        resolved = existsSync(abs)
+          ? readFileSync(abs, "utf-8")
+          : `[WARNING: Could not resolve file URI: ${prompt_append}]`
+      }
     }
     merged.prompt = merged.prompt + "\n" + resolved
   }
