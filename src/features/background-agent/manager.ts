@@ -69,7 +69,6 @@ export class BackgroundManager {
   private shutdownTriggered = false
   private config?: BackgroundTaskConfig
 
-
   private queuesByKey: Map<string, QueueItem[]> = new Map()
   private processingKeys: Set<string> = new Set()
 
@@ -94,6 +93,12 @@ export class BackgroundManager {
 
     if (!input.agent || input.agent.trim() === "") {
       throw new Error("Agent parameter is required")
+    }
+
+    const key = this.getConcurrencyKeyFromInput(input)
+    const limit = this.concurrencyManager.getConcurrencyLimit(key)
+    if (limit <= 0) {
+      throw new Error("Background tasks are disabled (concurrency=0)")
     }
 
     // Create task immediately with status="pending"
@@ -123,7 +128,6 @@ export class BackgroundManager {
     }
 
     // Add to queue
-    const key = this.getConcurrencyKeyFromInput(input)
     const queue = this.queuesByKey.get(key) ?? []
     queue.push({ task, input })
     this.queuesByKey.set(key, queue)
@@ -143,7 +147,9 @@ export class BackgroundManager {
     }
 
     // Trigger processing (fire-and-forget)
-    this.processKey(key)
+    void this.processKey(key).catch((error) => {
+      log("[background-agent] processKey error:", error)
+    })
 
     return task
   }
@@ -262,7 +268,7 @@ export class BackgroundManager {
           ...getAgentToolRestrictions(input.agent),
           task: false,
           delegate_task: false,
-          call_omo_agent: true,
+          call_omo_agent: false,
         },
         parts: [{ type: "text", text: input.prompt }],
       },
@@ -330,8 +336,9 @@ export class BackgroundManager {
   }
 
   private getConcurrencyKeyFromInput(input: LaunchInput): string {
-    if (input.model) {
-      return `${input.model.providerID}/${input.model.modelID}`
+    const model = input.model ?? input.parentModel
+    if (model?.providerID && model?.modelID) {
+      return `${model.providerID}/${model.modelID}`
     }
     return input.agent
   }
@@ -508,7 +515,7 @@ export class BackgroundManager {
           ...getAgentToolRestrictions(existingTask.agent),
           task: false,
           delegate_task: false,
-          call_omo_agent: true,
+          call_omo_agent: false,
         },
         parts: [{ type: "text", text: input.prompt }],
       },
@@ -762,9 +769,8 @@ export class BackgroundManager {
     }
 
     // Find and remove from queue
-    const key = task.model 
-      ? `${task.model.providerID}/${task.model.modelID}`
-      : task.agent
+    const model = task.model ?? task.parentModel
+    const key = model ? `${model.providerID}/${model.modelID}` : task.agent
     const queue = this.queuesByKey.get(key)
     if (queue) {
       const index = queue.findIndex(item => item.task.id === taskId)

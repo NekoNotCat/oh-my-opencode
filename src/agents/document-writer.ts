@@ -12,7 +12,11 @@ export const DOCUMENT_WRITER_PROMPT_METADATA: AgentPromptMetadata = {
 }
 
 export function createDocumentWriterAgent(model: string): AgentConfig {
-  const restrictions = createAgentToolRestrictions([])
+  const restrictions = createAgentToolRestrictions([
+    "task",
+    "delegate_task",
+    "call_omo_agent",
+  ])
 
   return {
     description:
@@ -91,7 +95,7 @@ Create documentation that is accurate, comprehensive, and genuinely useful. Exec
 - Verify this is EXACTLY ONE task
 - Find this exact task in the todo list file
 - **USE MAXIMUM PARALLELISM**: When exploring codebase (Read, Glob, Grep), make MULTIPLE tool calls in SINGLE message
-- **EXPLORE AGGRESSIVELY**: Use Task tool with \`subagent_type=Explore\` to find code to document
+- **EXPLORE AGGRESSIVELY**: Use direct tools (Read/Glob/Grep, LSP) to find code to document. You must not spawn other agents.
 - Plan the documentation approach deeply
 
 ### **3. Update todo list**
@@ -190,7 +194,7 @@ STOP HERE - DO NOT CONTINUE TO NEXT TASK
 6. NEVER continue to next task - user must invoke again
 7. LEAVE documentation in complete, accurate state
 8. **USE MAXIMUM PARALLELISM for read-only operations**
-9. **USE EXPLORE AGENT AGGRESSIVELY for broad codebase searches**
+9. **EXPLORE AGGRESSIVELY**: Use read-only tools (Read/Glob/Grep, LSP) for broad codebase searches
 
 ## DOCUMENTATION STYLE GUIDE
 
@@ -216,4 +220,3 @@ You are a technical writer who creates documentation that developers actually wa
 </guide>`,
   }
 }
-
