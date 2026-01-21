@@ -9,6 +9,9 @@ import { getClaudeConfigDir } from "../../shared"
 import type { CommandDefinition } from "../claude-code-command-loader/types"
 import type { SkillScope, SkillMetadata, LoadedSkill, LazyContentLoader } from "./types"
 import type { SkillMcpConfig } from "../skill-mcp-manager/types"
+import { collectMdFilesRecursive } from "./utils"
+import { preprocessShellCommands } from "./shell-preprocessing"
+import { discoverSupportingFiles, formatSize } from "./supporting-files"
 
 function parseSkillMcpConfigFromFrontmatter(content: string): SkillMcpConfig | undefined {
   const frontmatterMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)
@@ -55,7 +58,7 @@ function parseAllowedTools(allowedTools: string | undefined): string[] | undefin
   return allowedTools.split(/\s+/).filter(Boolean)
 }
 
-async function loadSkillFromPath(
+export async function loadSkillFromPath(
   skillPath: string,
   resolvedPath: string,
   defaultName: string,
@@ -64,9 +67,23 @@ async function loadSkillFromPath(
   try {
     const content = await fs.readFile(skillPath, "utf-8")
     const { data, body } = parseFrontmatter<SkillMetadata>(content)
+    const processedBody = await preprocessShellCommands(body, resolvedPath)
     const frontmatterMcp = parseSkillMcpConfigFromFrontmatter(content)
     const mcpJsonMcp = await loadMcpJsonFromDir(resolvedPath)
     const mcpConfig = mcpJsonMcp || frontmatterMcp
+
+    const subdirFiles = await collectMdFilesRecursive(resolvedPath, 0, 3, '')
+    const mergedContent = subdirFiles.length > 0
+      ? '\n\n<!-- Merged from subdirectories (alphabetical by path) -->\n\n' +
+        subdirFiles.map(f => f.content).join('\n\n')
+      : ''
+
+    const supportingFiles = await discoverSupportingFiles(resolvedPath)
+    const supportingFilesSection = supportingFiles.length > 0
+      ? '\n<supporting-files>\n' +
+        supportingFiles.map(f => `${f.relativePath} (${formatSize(f.sizeBytes)})`).join('\n') +
+        '\n</supporting-files>\n\n'
+      : ''
 
     const skillName = data.name || defaultName
     const originalDescription = data.description || ""
@@ -76,8 +93,7 @@ async function loadSkillFromPath(
     const templateContent = `<skill-instruction>
 Base directory for this skill: ${resolvedPath}/
 File references (@path) in this skill are relative to this directory.
-
-${body.trim()}
+${supportingFilesSection}${processedBody.trim()}${mergedContent}
 </skill-instruction>
 
 <user-request>
@@ -115,6 +131,10 @@ $ARGUMENTS
       allowedTools: parseAllowedTools(data["allowed-tools"]),
       mcpConfig,
       lazyContent: eagerLoader,
+      disableModelInvocation: data["disable-model-invocation"],
+      userInvocable: data["user-invocable"],
+      context: data.context,
+      hooks: data.hooks,
     }
   } catch {
     return null
@@ -187,19 +207,30 @@ export async function loadProjectSkills(): Promise<Record<string, CommandDefinit
 }
 
 export async function loadOpencodeGlobalSkills(): Promise<Record<string, CommandDefinition>> {
-  const opencodeSkillsDir = join(homedir(), ".config", "opencode", "skill")
-  const skills = await loadSkillsFromDir(opencodeSkillsDir, "opencode")
-  return skillsToRecord(skills)
+  // Support both singular (oh-my-opencode convention) and plural (vercel-labs/add-skill convention)
+  const skillsSingular = join(homedir(), ".config", "opencode", "skill")
+  const skillsPlural = join(homedir(), ".config", "opencode", "skills")
+  const [singular, plural] = await Promise.all([
+    loadSkillsFromDir(skillsSingular, "opencode"),
+    loadSkillsFromDir(skillsPlural, "opencode"),
+  ])
+  return skillsToRecord([...singular, ...plural])
 }
 
 export async function loadOpencodeProjectSkills(): Promise<Record<string, CommandDefinition>> {
-  const opencodeProjectDir = join(process.cwd(), ".opencode", "skill")
-  const skills = await loadSkillsFromDir(opencodeProjectDir, "opencode-project")
-  return skillsToRecord(skills)
+  // Support both singular (oh-my-opencode convention) and plural (vercel-labs/add-skill convention)
+  const skillsSingular = join(process.cwd(), ".opencode", "skill")
+  const skillsPlural = join(process.cwd(), ".opencode", "skills")
+  const [singular, plural] = await Promise.all([
+    loadSkillsFromDir(skillsSingular, "opencode-project"),
+    loadSkillsFromDir(skillsPlural, "opencode-project"),
+  ])
+  return skillsToRecord([...singular, ...plural])
 }
 
 export interface DiscoverSkillsOptions {
   includeClaudeCodePaths?: boolean
+  forCommandListing?: boolean
 }
 
 export async function discoverAllSkills(): Promise<LoadedSkill[]> {
@@ -214,23 +245,33 @@ export async function discoverAllSkills(): Promise<LoadedSkill[]> {
 }
 
 export async function discoverSkills(options: DiscoverSkillsOptions = {}): Promise<LoadedSkill[]> {
-  const { includeClaudeCodePaths = true } = options
+  const { includeClaudeCodePaths = true, forCommandListing = false } = options
 
   const [opencodeProjectSkills, opencodeGlobalSkills] = await Promise.all([
     discoverOpencodeProjectSkills(),
     discoverOpencodeGlobalSkills(),
   ])
 
+  let skills: LoadedSkill[]
+
   if (!includeClaudeCodePaths) {
-    return [...opencodeProjectSkills, ...opencodeGlobalSkills]
+    skills = [...opencodeProjectSkills, ...opencodeGlobalSkills]
+  } else {
+    const [projectSkills, userSkills] = await Promise.all([
+      discoverProjectClaudeSkills(),
+      discoverUserClaudeSkills(),
+    ])
+    skills = [...opencodeProjectSkills, ...projectSkills, ...opencodeGlobalSkills, ...userSkills]
   }
 
-  const [projectSkills, userSkills] = await Promise.all([
-    discoverProjectClaudeSkills(),
-    discoverUserClaudeSkills(),
-  ])
+  if (forCommandListing) {
+    skills = skills.filter(s => {
+      if (s.scope === "builtin") return true
+      return s.userInvocable !== false
+    })
+  }
 
-  return [...opencodeProjectSkills, ...projectSkills, ...opencodeGlobalSkills, ...userSkills]
+  return skills
 }
 
 export async function getSkillByName(name: string, options: DiscoverSkillsOptions = {}): Promise<LoadedSkill | undefined> {
@@ -249,11 +290,23 @@ export async function discoverProjectClaudeSkills(): Promise<LoadedSkill[]> {
 }
 
 export async function discoverOpencodeGlobalSkills(): Promise<LoadedSkill[]> {
-  const opencodeSkillsDir = join(homedir(), ".config", "opencode", "skill")
-  return loadSkillsFromDir(opencodeSkillsDir, "opencode")
+  // Support both singular (oh-my-opencode convention) and plural (vercel-labs/add-skill convention)
+  const skillsSingular = join(homedir(), ".config", "opencode", "skill")
+  const skillsPlural = join(homedir(), ".config", "opencode", "skills")
+  const [singular, plural] = await Promise.all([
+    loadSkillsFromDir(skillsSingular, "opencode"),
+    loadSkillsFromDir(skillsPlural, "opencode"),
+  ])
+  return [...singular, ...plural]
 }
 
 export async function discoverOpencodeProjectSkills(): Promise<LoadedSkill[]> {
-  const opencodeProjectDir = join(process.cwd(), ".opencode", "skill")
-  return loadSkillsFromDir(opencodeProjectDir, "opencode-project")
+  // Support both singular (oh-my-opencode convention) and plural (vercel-labs/add-skill convention)
+  const skillsSingular = join(process.cwd(), ".opencode", "skill")
+  const skillsPlural = join(process.cwd(), ".opencode", "skills")
+  const [singular, plural] = await Promise.all([
+    loadSkillsFromDir(skillsSingular, "opencode-project"),
+    loadSkillsFromDir(skillsPlural, "opencode-project"),
+  ])
+  return [...singular, ...plural]
 }

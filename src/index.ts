@@ -270,6 +270,7 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
     mcpManager: skillMcpManager,
     getSessionID: getSessionIDForMcp,
     gitMasterConfig: pluginConfig.git_master,
+    client: ctx.client,
   });
   const skillMcpTool = createSkillMcpTool({
     manager: skillMcpManager,
@@ -277,7 +278,7 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
     getSessionID: getSessionIDForMcp,
   });
 
-  const commands = discoverCommandsSync();
+  const commands = discoverCommandsSync(pluginConfig.disabled_commands);
   const slashcommandTool = createSlashcommandTool({
     commands,
     skills: mergedSkills,
