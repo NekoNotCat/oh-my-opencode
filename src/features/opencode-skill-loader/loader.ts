@@ -214,7 +214,9 @@ export async function discoverAllSkills(): Promise<LoadedSkill[]> {
     Promise.resolve(discoverPluginSkills()),
   ])
 
-  return [...pluginSkills, ...opencodeProjectSkills, ...projectSkills, ...opencodeGlobalSkills, ...userSkills]
+  // Order by SCOPE_PRIORITY (higher priority first for find() to work correctly)
+  // opencode-project > project > opencode > user > plugin > config > builtin
+  return [...opencodeProjectSkills, ...projectSkills, ...opencodeGlobalSkills, ...userSkills, ...pluginSkills]
 }
 
 export async function discoverSkills(options: DiscoverSkillsOptions = {}): Promise<LoadedSkill[]> {
@@ -227,7 +229,8 @@ export async function discoverSkills(options: DiscoverSkillsOptions = {}): Promi
   ])
 
   if (!includeClaudeCodePaths) {
-    return [...pluginSkills, ...opencodeProjectSkills, ...opencodeGlobalSkills]
+    // Order by SCOPE_PRIORITY (higher priority first)
+    return [...opencodeProjectSkills, ...opencodeGlobalSkills, ...pluginSkills]
   }
 
   const [projectSkills, userSkills] = await Promise.all([
@@ -235,7 +238,9 @@ export async function discoverSkills(options: DiscoverSkillsOptions = {}): Promi
     discoverUserClaudeSkills(),
   ])
 
-  return [...pluginSkills, ...opencodeProjectSkills, ...projectSkills, ...opencodeGlobalSkills, ...userSkills]
+  // Order by SCOPE_PRIORITY (higher priority first)
+  // opencode-project > project > opencode > user > plugin
+  return [...opencodeProjectSkills, ...projectSkills, ...opencodeGlobalSkills, ...userSkills, ...pluginSkills]
 }
 
 export async function getSkillByName(name: string, options: DiscoverSkillsOptions = {}): Promise<LoadedSkill | undefined> {
