@@ -214,8 +214,6 @@ export async function discoverAllSkills(): Promise<LoadedSkill[]> {
     Promise.resolve(discoverPluginSkills()),
   ])
 
-  // Order by SCOPE_PRIORITY (higher priority first for find() to work correctly)
-  // opencode-project > project > opencode > user > plugin > config > builtin
   return [...opencodeProjectSkills, ...projectSkills, ...opencodeGlobalSkills, ...userSkills, ...pluginSkills]
 }
 
@@ -229,7 +227,6 @@ export async function discoverSkills(options: DiscoverSkillsOptions = {}): Promi
   ])
 
   if (!includeClaudeCodePaths) {
-    // Order by SCOPE_PRIORITY (higher priority first)
     return [...opencodeProjectSkills, ...opencodeGlobalSkills, ...pluginSkills]
   }
 
@@ -238,8 +235,6 @@ export async function discoverSkills(options: DiscoverSkillsOptions = {}): Promi
     discoverUserClaudeSkills(),
   ])
 
-  // Order by SCOPE_PRIORITY (higher priority first)
-  // opencode-project > project > opencode > user > plugin
   return [...opencodeProjectSkills, ...projectSkills, ...opencodeGlobalSkills, ...userSkills, ...pluginSkills]
 }
 
