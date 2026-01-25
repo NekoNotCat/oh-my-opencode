@@ -105,22 +105,37 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
       log(`Plugin load errors`, { errors: pluginComponents.errors });
     }
 
-    if (!(config.model as string | undefined)?.trim()) {
+    const extractPrimaryModel = (model?: string | string[]) => {
+      if (Array.isArray(model)) {
+        return model.map((m) => m.trim()).find((m) => m.length > 0)
+      }
+      if (typeof model === "string") {
+        if (model.includes("|")) return model.split("|")[0].trim() || undefined
+        return model.trim() || undefined
+      }
+      return undefined
+    }
+
+    let systemDefaultModel = extractPrimaryModel(config.model as string | string[] | undefined)
+
+    if (!systemDefaultModel) {
       let fallbackModel: string | undefined
 
       for (const agentConfig of Object.values(pluginConfig.agents ?? {})) {
-        const model = (agentConfig as { model?: string })?.model
-        if (model && typeof model === 'string' && model.trim()) {
-          fallbackModel = model.trim()
+        const model = (agentConfig as { model?: string | string[] })?.model
+        const primary = extractPrimaryModel(model)
+        if (primary) {
+          fallbackModel = primary
           break
         }
       }
 
       if (!fallbackModel) {
         for (const categoryConfig of Object.values(pluginConfig.categories ?? {})) {
-          const model = (categoryConfig as { model?: string })?.model
-          if (model && typeof model === 'string' && model.trim()) {
-            fallbackModel = model.trim()
+          const model = (categoryConfig as { model?: string | string[] })?.model
+          const primary = extractPrimaryModel(model)
+          if (primary) {
+            fallbackModel = primary
             break
           }
         }
@@ -128,14 +143,15 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
 
       if (fallbackModel) {
         config.model = fallbackModel
+        systemDefaultModel = fallbackModel
         log(`No default model specified, using fallback from config: ${fallbackModel}`)
       } else {
         const paths = getOpenCodeConfigPaths({ binary: "opencode", version: null })
         throw new Error(
           'oh-my-opencode requires a default model.\n\n' +
-          `Add this to ${paths.configJsonc}:\n\n` +
-          '  "model": "anthropic/claude-sonnet-4-5"\n\n' +
-          '(Replace with your preferred provider/model)'
+            `Add this to ${paths.configJsonc}:\n\n` +
+            '  "model": "anthropic/claude-sonnet-4-5"\n\n' +
+            "(Replace with your preferred provider/model)"
         )
       }
     }
@@ -169,7 +185,7 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
       migratedDisabledAgents,
       pluginConfig.agents,
       ctx.directory,
-      config.model as string | undefined,
+      systemDefaultModel,
       pluginConfig.categories,
       pluginConfig.git_master,
       allDiscoveredSkills,
@@ -225,7 +241,7 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
 
       agentConfig["sisyphus-junior"] = createSisyphusJuniorAgentWithOverrides(
         pluginConfig.agents?.["sisyphus-junior"],
-        config.model as string | undefined
+        systemDefaultModel
       );
 
       if (builderEnabled) {
@@ -256,7 +272,7 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
           pluginConfig.agents?.["prometheus"] as
             | (Record<string, unknown> & { category?: string; model?: string })
             | undefined;
-        const defaultModel = config.model as string | undefined;
+        const defaultModel = systemDefaultModel;
 
         // Resolve full category config (model, temperature, top_p, tools, etc.)
         // Apply all category properties when category is specified, but explicit

@@ -91,7 +91,15 @@ export function createSisyphusJuniorAgentWithOverrides(
     override = undefined
   }
 
-  const model = override?.model ?? systemDefaultModel ?? SISYPHUS_JUNIOR_DEFAULTS.model
+  const overrideModel = override?.model
+  const primaryOverrideModel = Array.isArray(overrideModel)
+    ? overrideModel.map((m) => m.trim()).find((m) => m.length > 0)
+    : typeof overrideModel === "string"
+      ? overrideModel.trim() || undefined
+      : undefined
+
+  const trimmedSystemDefaultModel = systemDefaultModel?.trim() || undefined
+  const primaryModel = primaryOverrideModel ?? trimmedSystemDefaultModel ?? SISYPHUS_JUNIOR_DEFAULTS.model
   const temperature = override?.temperature ?? SISYPHUS_JUNIOR_DEFAULTS.temperature
 
   const promptAppend = override?.prompt_append
@@ -112,7 +120,7 @@ export function createSisyphusJuniorAgentWithOverrides(
     description: override?.description ??
       "Sisyphus-Junior - Focused task executor. Same discipline, no delegation.",
     mode: "subagent" as const,
-    model,
+    model: primaryModel,
     temperature,
     maxTokens: 64000,
     prompt,
@@ -124,7 +132,7 @@ export function createSisyphusJuniorAgentWithOverrides(
     base.top_p = override.top_p
   }
 
-  if (isGptModel(model)) {
+  if (isGptModel(primaryModel)) {
     return { ...base, reasoningEffort: "medium" } as AgentConfig
   }
 

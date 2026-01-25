@@ -28,6 +28,17 @@ function parseModelString(model: string): { providerID: string; modelID: string 
   return undefined
 }
 
+function extractPrimaryModel(model?: string | string[]): string | undefined {
+  if (Array.isArray(model)) {
+    return model.map((m) => m.trim()).find((m) => m.length > 0)
+  }
+  if (typeof model === "string") {
+    if (model.includes("|")) return model.split("|")[0].trim() || undefined
+    return model.trim() || undefined
+  }
+  return undefined
+}
+
 function getMessageDir(sessionID: string): string | null {
   if (!existsSync(MESSAGE_STORAGE)) return null
 
@@ -128,9 +139,12 @@ export function resolveCategoryConfig(
 
   // Model priority for categories: user override > category default > system default
   // Categories have explicit models - no inheritance from parent session
+  const userModel = userConfig?.model
+  const inheritedModelVal = defaultConfig?.model
+
   const model = resolveModel({
-    userModel: userConfig?.model,
-    inheritedModel: defaultConfig?.model, // Category's built-in model takes precedence over system default
+    userModel: Array.isArray(userModel) ? userModel[0] : userModel,
+    inheritedModel: Array.isArray(inheritedModelVal) ? inheritedModelVal[0] : inheritedModelVal, // Category's built-in model takes precedence over system default
     systemDefault: systemDefaultModel,
   })
   const config: CategoryConfig = {
@@ -517,8 +531,9 @@ To continue this session: session_id="${args.session_id}"`
            actualModel = resolved.model
            modelInfo = { model: actualModel, type: "system-default", source: "system-default" }
           } else {
+          const userModel = extractPrimaryModel(userCategories?.[args.category]?.model) ?? sisyphusJuniorModel
           const { model: resolvedModel, source, variant: resolvedVariant } = resolveModelWithFallback({
-              userModel: userCategories?.[args.category]?.model ?? sisyphusJuniorModel,
+              userModel,
               fallbackChain: requirement.fallbackChain,
               availableModels,
               systemDefaultModel,

@@ -48,21 +48,24 @@ function isFactory(source: AgentSource): source is AgentFactory {
 
 export function buildAgent(
   source: AgentSource,
-  model: string,
+  model: string | string[],
   categories?: CategoriesConfig,
   gitMasterConfig?: GitMasterConfig
 ): AgentConfig {
-  const base = isFactory(source) ? source(model) : source
   const categoryConfigs: Record<string, CategoryConfig> = categories
     ? { ...DEFAULT_CATEGORIES, ...categories }
     : DEFAULT_CATEGORIES
+
+  const primaryModel = Array.isArray(model) ? model[0] : model
+  const base = isFactory(source) ? source(primaryModel) : source
 
   const agentWithCategory = base as AgentConfig & { category?: string; skills?: string[]; variant?: string }
   if (agentWithCategory.category) {
     const categoryConfig = categoryConfigs[agentWithCategory.category]
     if (categoryConfig) {
       if (!base.model) {
-        base.model = categoryConfig.model
+        const categoryModel = categoryConfig.model
+        base.model = Array.isArray(categoryModel) ? categoryModel[0] : categoryModel
       }
       if (base.temperature === undefined && categoryConfig.temperature !== undefined) {
         base.temperature = categoryConfig.temperature
@@ -122,14 +125,41 @@ function mergeAgentConfig(
   base: AgentConfig,
   override: AgentOverrideConfig
 ): AgentConfig {
-  const { prompt_append, ...rest } = override
+  const { prompt_append, model, ...rest } = override
+  
+  let sanitizedModel: string | undefined
+  if (model) {
+    if (Array.isArray(model)) {
+      sanitizedModel = model[0]
+    } else if (model.includes("|")) {
+      sanitizedModel = model.split("|")[0].trim()
+    } else {
+      sanitizedModel = model
+    }
+  }
+
   const merged = deepMerge(base, rest as Partial<AgentConfig>)
+
+  if (sanitizedModel) {
+    merged.model = sanitizedModel
+  }
 
   if (prompt_append && merged.prompt) {
     merged.prompt = merged.prompt + "\n" + prompt_append
   }
 
   return merged
+}
+
+function extractPrimaryModel(model?: string | string[]): string | undefined {
+  if (Array.isArray(model)) {
+    return model.map((m) => m.trim()).find((m) => m.length > 0)
+  }
+  if (typeof model === "string") {
+    if (model.includes("|")) return model.split("|")[0].trim() || undefined
+    return model.trim() || undefined
+  }
+  return undefined
 }
 
 function mapScopeToLocation(scope: SkillScope): AvailableSkill["location"] {
@@ -186,27 +216,25 @@ export async function createBuiltinAgents(
 
   const availableSkills: AvailableSkill[] = [...builtinAvailable, ...discoveredAvailable]
 
-   for (const [name, source] of Object.entries(agentSources)) {
-     const agentName = name as BuiltinAgentName
+  for (const [name, source] of Object.entries(agentSources)) {
+    const agentName = name as BuiltinAgentName
 
-     if (agentName === "sisyphus") continue
-     if (agentName === "atlas") continue
-     if (includesCaseInsensitive(disabledAgents, agentName)) continue
+    if (agentName === "sisyphus") continue
+    if (agentName === "atlas") continue
+    if (includesCaseInsensitive(disabledAgents, agentName)) continue
 
     const override = findCaseInsensitive(agentOverrides, agentName)
     const requirement = AGENT_MODEL_REQUIREMENTS[agentName]
-    
-    // Use resolver to determine model
+
     const { model, variant: resolvedVariant } = resolveModelWithFallback({
-      userModel: override?.model,
+      userModel: extractPrimaryModel(override?.model),
       fallbackChain: requirement?.fallbackChain,
       availableModels,
       systemDefaultModel,
     })
 
     let config = buildAgent(source, model, mergedCategories, gitMasterConfig)
-    
-    // Apply variant from override or resolved fallback chain
+
     if (override?.variant) {
       config = { ...config, variant: override.variant }
     } else if (resolvedVariant) {
@@ -234,13 +262,12 @@ export async function createBuiltinAgents(
     }
   }
 
-   if (!disabledAgents.includes("sisyphus")) {
-     const sisyphusOverride = agentOverrides["sisyphus"]
-     const sisyphusRequirement = AGENT_MODEL_REQUIREMENTS["sisyphus"]
-    
-    // Use resolver to determine model
+  if (!includesCaseInsensitive(disabledAgents, "sisyphus")) {
+    const sisyphusOverride = findCaseInsensitive(agentOverrides, "sisyphus")
+    const sisyphusRequirement = AGENT_MODEL_REQUIREMENTS["sisyphus"]
+
     const { model: sisyphusModel, variant: sisyphusResolvedVariant } = resolveModelWithFallback({
-      userModel: sisyphusOverride?.model,
+      userModel: extractPrimaryModel(sisyphusOverride?.model),
       fallbackChain: sisyphusRequirement?.fallbackChain,
       availableModels,
       systemDefaultModel,
@@ -253,8 +280,7 @@ export async function createBuiltinAgents(
       availableSkills,
       availableCategories
     )
-    
-    // Apply variant from override or resolved fallback chain
+
     if (sisyphusOverride?.variant) {
       sisyphusConfig = { ...sisyphusConfig, variant: sisyphusOverride.variant }
     } else if (sisyphusResolvedVariant) {
@@ -270,29 +296,27 @@ export async function createBuiltinAgents(
       sisyphusConfig = mergeAgentConfig(sisyphusConfig, sisyphusOverride)
     }
 
-     result["sisyphus"] = sisyphusConfig
-   }
+    result["sisyphus"] = sisyphusConfig
+  }
 
-   if (!disabledAgents.includes("atlas")) {
-     const orchestratorOverride = agentOverrides["atlas"]
-     const atlasRequirement = AGENT_MODEL_REQUIREMENTS["atlas"]
-    
-    // Use resolver to determine model
+  if (!includesCaseInsensitive(disabledAgents, "atlas")) {
+    const orchestratorOverride = findCaseInsensitive(agentOverrides, "atlas")
+    const atlasRequirement = AGENT_MODEL_REQUIREMENTS["atlas"]
+
     const { model: atlasModel, variant: atlasResolvedVariant } = resolveModelWithFallback({
-      userModel: orchestratorOverride?.model,
+      userModel: extractPrimaryModel(orchestratorOverride?.model),
       fallbackChain: atlasRequirement?.fallbackChain,
       availableModels,
       systemDefaultModel,
     })
-    
+
     let orchestratorConfig = createAtlasAgent({
       model: atlasModel,
       availableAgents,
       availableSkills,
       userCategories: categories,
     })
-    
-    // Apply variant from override or resolved fallback chain
+
     if (orchestratorOverride?.variant) {
       orchestratorConfig = { ...orchestratorConfig, variant: orchestratorOverride.variant }
     } else if (atlasResolvedVariant) {
@@ -303,8 +327,8 @@ export async function createBuiltinAgents(
       orchestratorConfig = mergeAgentConfig(orchestratorConfig, orchestratorOverride)
     }
 
-     result["atlas"] = orchestratorConfig
-   }
+    result["atlas"] = orchestratorConfig
+  }
 
-   return result
- }
+  return result
+}

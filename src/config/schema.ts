@@ -85,6 +85,7 @@ export const HookNameSchema = z.enum([
   "prometheus-md-only",
   "start-work",
   "atlas",
+  "smart-failover",
 ])
 
 export const BuiltinCommandNameSchema = z.enum([
@@ -94,7 +95,7 @@ export const BuiltinCommandNameSchema = z.enum([
 
 export const AgentOverrideConfigSchema = z.object({
   /** @deprecated Use `category` instead. Model is inherited from category defaults. */
-  model: z.string().optional(),
+  model: z.union([z.string(), z.array(z.string())]).optional(),
   variant: z.string().optional(),
   /** Category name to inherit model and other settings from CategoryConfig */
   category: z.string().optional(),
@@ -151,7 +152,7 @@ export const SisyphusAgentConfigSchema = z.object({
 export const CategoryConfigSchema = z.object({
   /** Human-readable description of the category's purpose. Shown in delegate_task prompt. */
   description: z.string().optional(),
-  model: z.string().optional(),
+  model: z.union([z.string(), z.array(z.string())]).optional(),
   variant: z.string().optional(),
   temperature: z.number().min(0).max(2).optional(),
   top_p: z.number().min(0).max(1).optional(),
@@ -299,6 +300,7 @@ export const GitMasterConfigSchema = z.object({
 
 export const OhMyOpenCodeConfigSchema = z.object({
   $schema: z.string().optional(),
+  model: z.union([z.string(), z.array(z.string())]).optional(),
   disabled_mcps: z.array(AnyMcpNameSchema).optional(),
   disabled_agents: z.array(BuiltinAgentNameSchema).optional(),
   disabled_skills: z.array(BuiltinSkillNameSchema).optional(),

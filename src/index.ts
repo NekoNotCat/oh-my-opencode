@@ -31,6 +31,7 @@ import {
   createStartWorkHook,
   createAtlasHook,
   createPrometheusMdOnlyHook,
+  createSmartFailoverHook,
   createQuestionLabelTruncatorHook,
 } from "./hooks";
 import {
@@ -214,6 +215,10 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
     ? createAtlasHook(ctx, { directory: ctx.directory, backgroundManager })
     : null;
 
+  const smartFailover = isHookEnabled("smart-failover")
+    ? createSmartFailoverHook(ctx, pluginConfig, modelCacheState)
+    : null;
+
   initTaskToastManager(ctx.client);
 
   const todoContinuationEnforcer = isHookEnabled("todo-continuation-enforcer")
@@ -238,13 +243,21 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
     "multimodal-looker"
   );
   const lookAt = isMultimodalLookerEnabled ? createLookAt(ctx) : null;
+  const sisyphusJuniorModelConfig = pluginConfig.agents?.["sisyphus-junior"]?.model
+  const sisyphusJuniorModel = Array.isArray(sisyphusJuniorModelConfig)
+    ? sisyphusJuniorModelConfig.map((m) => m.trim()).find((m) => m.length > 0)
+    : typeof sisyphusJuniorModelConfig === "string"
+      ? sisyphusJuniorModelConfig.includes("|")
+        ? sisyphusJuniorModelConfig.split("|")[0].trim() || undefined
+        : sisyphusJuniorModelConfig.trim() || undefined
+      : undefined
   const delegateTask = createDelegateTask({
     manager: backgroundManager,
     client: ctx.client,
     directory: ctx.directory,
     userCategories: pluginConfig.categories,
     gitMasterConfig: pluginConfig.git_master,
-    sisyphusJuniorModel: pluginConfig.agents?.["sisyphus-junior"]?.model,
+    sisyphusJuniorModel,
   });
   const disabledSkills = new Set(pluginConfig.disabled_skills ?? []);
   const systemMcpNames = getSystemMcpServerNames();
@@ -335,6 +348,7 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
       await claudeCodeHooks["chat.message"]?.(input, output);
       await autoSlashCommand?.["chat.message"]?.(input, output);
       await startWork?.["chat.message"]?.(input, output);
+      await smartFailover?.["chat.message"]?.(input, output);
 
       if (ralphLoop) {
         const parts = (
@@ -421,6 +435,7 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
       await interactiveBashSession?.event(input);
       await ralphLoop?.event(input);
       await atlasHook?.handler(input);
+      await smartFailover?.event(input);
 
       const { event } = input;
       const props = event.properties as Record<string, unknown> | undefined;
