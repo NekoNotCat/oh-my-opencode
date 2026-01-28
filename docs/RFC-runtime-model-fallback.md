@@ -122,7 +122,7 @@ The existing Model Resolution System operates **only at agent initialization tim
 // src/config/schema.ts
 const AgentConfigSchema = z.object({
   model: z.string().optional(),
-  fallback_models: z.array(z.string()).optional(), // NEW
+  fallback_models: z.union([z.string(), z.array(z.string())]).optional(), // NEW - supports string or array
   // ... existing fields
 })
 ```

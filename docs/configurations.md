@@ -651,7 +651,7 @@ Add your own categories or override built-in ones:
 
 Each category supports: `model`, `temperature`, `top_p`, `maxTokens`, `thinking`, `reasoningEffort`, `textVerbosity`, `tools`, `prompt_append`, `variant`.
 
-Categories also support `fallback_models` (string or string array), used for runtime switching when enabled.
+Categories also support `fallback_models` (string or string array). Fallback models are evaluated at **agent initialization time** - if the primary model is unavailable when the agent is created, the system tries fallback models in order.
 
 ```jsonc
 {
@@ -664,9 +664,11 @@ Categories also support `fallback_models` (string or string array), used for run
 }
 ```
 
-## Runtime Fallback
+## Runtime Fallback (Planned)
 
-When `fallback_models` is configured, Oh My OpenCode can automatically switch models at runtime on transient provider errors (e.g. rate limits or overload).
+> **Note**: Runtime fallback is planned but not yet implemented. Currently, model switching only happens at initialization time via `fallback_models`.
+
+The `runtime_fallback` configuration will enable automatic model switching on transient provider errors (e.g. rate limits or overload):
 
 ```jsonc
 {

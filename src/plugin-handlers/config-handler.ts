@@ -279,9 +279,16 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
             : {}),
         };
 
-        agentConfig["prometheus"] = prometheusOverride
-          ? { ...prometheusBase, ...prometheusOverride }
-          : prometheusBase;
+        if (prometheusOverride) {
+          // Preserve resolvedModel when override.model was unavailable and fallback was used
+          const overrideToMerge =
+            prometheusOverride.model && resolvedModel !== prometheusOverride.model
+              ? { ...prometheusOverride, model: resolvedModel }
+              : prometheusOverride;
+          agentConfig["prometheus"] = { ...prometheusBase, ...overrideToMerge };
+        } else {
+          agentConfig["prometheus"] = prometheusBase;
+        }
       }
 
     const filteredConfigAgents = configAgent
