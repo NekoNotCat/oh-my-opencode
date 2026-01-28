@@ -194,15 +194,22 @@ export async function createBuiltinAgents(
      if (agentName === "atlas") continue
      if (includesCaseInsensitive(disabledAgents, agentName)) continue
 
-    const override = findCaseInsensitive(agentOverrides, agentName)
-    const requirement = AGENT_MODEL_REQUIREMENTS[agentName]
-    
-    const resolution = resolveModelWithFallback({
-      userModel: override?.model,
-      fallbackChain: requirement?.fallbackChain,
-      availableModels,
-      systemDefaultModel,
-    })
+		const override = findCaseInsensitive(
+			agentOverrides as Record<string, AgentOverrideConfig>,
+			agentName,
+		)
+		const requirement = AGENT_MODEL_REQUIREMENTS[agentName]
+		const inheritedCategory = override?.category
+			? mergedCategories[override.category]
+			: undefined
+		
+		const resolution = resolveModelWithFallback({
+			userModel: override?.model ?? inheritedCategory?.model,
+			fallbackModels: override?.fallback_models ?? inheritedCategory?.fallback_models,
+			fallbackChain: requirement?.fallbackChain,
+			availableModels,
+			systemDefaultModel,
+		})
     if (!resolution) continue
     const { model, variant: resolvedVariant } = resolution
 
@@ -220,9 +227,13 @@ export async function createBuiltinAgents(
       config = { ...config, prompt: config.prompt + envContext }
     }
 
-    if (override) {
-      config = mergeAgentConfig(config, override)
-    }
+		if (override) {
+			const overrideToMerge =
+				override.model && model !== override.model
+					? { ...override, model }
+					: override
+			config = mergeAgentConfig(config, overrideToMerge)
+		}
 
     result[name] = config
 
@@ -237,15 +248,19 @@ export async function createBuiltinAgents(
   }
 
    if (!disabledAgents.includes("sisyphus")) {
-     const sisyphusOverride = agentOverrides["sisyphus"]
-     const sisyphusRequirement = AGENT_MODEL_REQUIREMENTS["sisyphus"]
-    
-    const sisyphusResolution = resolveModelWithFallback({
-      userModel: sisyphusOverride?.model,
-      fallbackChain: sisyphusRequirement?.fallbackChain,
-      availableModels,
-      systemDefaultModel,
-    })
+		const sisyphusOverride = agentOverrides["sisyphus"]
+		const sisyphusRequirement = AGENT_MODEL_REQUIREMENTS["sisyphus"]
+		const sisyphusInheritedCategory = sisyphusOverride?.category
+			? mergedCategories[sisyphusOverride.category]
+			: undefined
+		
+		const sisyphusResolution = resolveModelWithFallback({
+			userModel: sisyphusOverride?.model ?? sisyphusInheritedCategory?.model,
+			fallbackModels: sisyphusOverride?.fallback_models ?? sisyphusInheritedCategory?.fallback_models,
+			fallbackChain: sisyphusRequirement?.fallbackChain,
+			availableModels,
+			systemDefaultModel,
+		})
 
     if (sisyphusResolution) {
       const { model: sisyphusModel, variant: sisyphusResolvedVariant } = sisyphusResolution
@@ -269,24 +284,32 @@ export async function createBuiltinAgents(
         sisyphusConfig = { ...sisyphusConfig, prompt: sisyphusConfig.prompt + envContext }
       }
 
-      if (sisyphusOverride) {
-        sisyphusConfig = mergeAgentConfig(sisyphusConfig, sisyphusOverride)
-      }
+		if (sisyphusOverride) {
+			const overrideToMerge =
+				sisyphusOverride.model && sisyphusModel !== sisyphusOverride.model
+					? { ...sisyphusOverride, model: sisyphusModel }
+					: sisyphusOverride
+			sisyphusConfig = mergeAgentConfig(sisyphusConfig, overrideToMerge)
+		}
 
       result["sisyphus"] = sisyphusConfig
     }
    }
 
    if (!disabledAgents.includes("atlas")) {
-     const orchestratorOverride = agentOverrides["atlas"]
-     const atlasRequirement = AGENT_MODEL_REQUIREMENTS["atlas"]
-    
-    const atlasResolution = resolveModelWithFallback({
-      userModel: orchestratorOverride?.model,
-      fallbackChain: atlasRequirement?.fallbackChain,
-      availableModels,
-      systemDefaultModel,
-    })
+		const orchestratorOverride = agentOverrides["atlas"]
+		const atlasRequirement = AGENT_MODEL_REQUIREMENTS["atlas"]
+		const atlasInheritedCategory = orchestratorOverride?.category
+			? mergedCategories[orchestratorOverride.category]
+			: undefined
+		
+		const atlasResolution = resolveModelWithFallback({
+			userModel: orchestratorOverride?.model ?? atlasInheritedCategory?.model,
+			fallbackModels: orchestratorOverride?.fallback_models ?? atlasInheritedCategory?.fallback_models,
+			fallbackChain: atlasRequirement?.fallbackChain,
+			availableModels,
+			systemDefaultModel,
+		})
     
     if (atlasResolution) {
       const { model: atlasModel, variant: atlasResolvedVariant } = atlasResolution
@@ -304,9 +327,13 @@ export async function createBuiltinAgents(
         orchestratorConfig = { ...orchestratorConfig, variant: atlasResolvedVariant }
       }
 
-      if (orchestratorOverride) {
-        orchestratorConfig = mergeAgentConfig(orchestratorConfig, orchestratorOverride)
-      }
+		if (orchestratorOverride) {
+			const overrideToMerge =
+				orchestratorOverride.model && atlasModel !== orchestratorOverride.model
+					? { ...orchestratorOverride, model: atlasModel }
+					: orchestratorOverride
+			orchestratorConfig = mergeAgentConfig(orchestratorConfig, overrideToMerge)
+		}
 
       result["atlas"] = orchestratorConfig
     }
