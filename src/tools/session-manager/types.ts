@@ -23,6 +23,7 @@ export interface MessagePart {
 
 export interface SessionInfo {
   id: string
+  title?: string
   message_count: number
   first_message?: Date
   last_message?: Date
@@ -65,6 +66,8 @@ export interface SessionMetadata {
     deletions: number
     files: number
   }
+  /** First user message preview (auto-generated for display) */
+  preview?: string
 }
 
 export interface SessionListArgs {
