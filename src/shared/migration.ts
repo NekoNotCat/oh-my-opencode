@@ -83,6 +83,7 @@ export const HOOK_NAME_MAP: Record<string, string | null> = {
  */
 export const MODEL_TO_CATEGORY_MAP: Record<string, string> = {
   "google/gemini-3-pro": "visual-engineering",
+  "google/gemini-3-pro-preview": "visual-engineering",
   "google/gemini-3-flash": "writing",
   "openai/gpt-5.2": "ultrabrain",
   "anthropic/claude-haiku-4-5": "quick",
@@ -168,64 +169,72 @@ export function shouldDeleteAgentConfig(
   return true
 }
 
-export function migrateConfigFile(configPath: string, rawConfig: Record<string, unknown>): boolean {
-  let needsWrite = false
+export function migrateConfig(rawConfig: Record<string, unknown>): {
+  migrated: Record<string, unknown>
+  changed: boolean
+} {
+  let changed = false
 
   if (rawConfig.agents && typeof rawConfig.agents === "object") {
-    const { migrated, changed } = migrateAgentNames(rawConfig.agents as Record<string, unknown>)
-    if (changed) {
+    const { migrated, changed: agentChanged } = migrateAgentNames(rawConfig.agents as Record<string, unknown>)
+    if (agentChanged) {
       rawConfig.agents = migrated
-      needsWrite = true
+      changed = true
     }
   }
-
-
 
   if (rawConfig.omo_agent) {
     rawConfig.sisyphus_agent = rawConfig.omo_agent
     delete rawConfig.omo_agent
-    needsWrite = true
+    changed = true
   }
 
   if (rawConfig.disabled_agents && Array.isArray(rawConfig.disabled_agents)) {
     const migrated: string[] = []
-    let changed = false
+    let agentChanged = false
     for (const agent of rawConfig.disabled_agents as string[]) {
       const newAgent = AGENT_NAME_MAP[agent.toLowerCase()] ?? AGENT_NAME_MAP[agent] ?? agent
       if (newAgent !== agent) {
-        changed = true
+        agentChanged = true
       }
       migrated.push(newAgent)
     }
-    if (changed) {
+    if (agentChanged) {
       rawConfig.disabled_agents = migrated
-      needsWrite = true
+      changed = true
     }
   }
 
   if (rawConfig.disabled_hooks && Array.isArray(rawConfig.disabled_hooks)) {
-    const { migrated, changed, removed } = migrateHookNames(rawConfig.disabled_hooks as string[])
-    if (changed) {
+    const { migrated, changed: hookChanged, removed } = migrateHookNames(rawConfig.disabled_hooks as string[])
+    if (hookChanged) {
       rawConfig.disabled_hooks = migrated
-      needsWrite = true
+      changed = true
     }
     if (removed.length > 0) {
       log(`Removed obsolete hooks from disabled_hooks: ${removed.join(", ")} (these hooks no longer exist in v3.0.0)`)
     }
   }
 
-  if (needsWrite) {
+  return { migrated: rawConfig, changed }
+}
+
+export function migrateConfigFile(configPath: string, rawConfig: Record<string, unknown>): boolean {
+  const { migrated, changed } = migrateConfig(rawConfig)
+
+  if (changed) {
     try {
       const timestamp = new Date().toISOString().replace(/[:.]/g, "-")
       const backupPath = `${configPath}.bak.${timestamp}`
       fs.copyFileSync(configPath, backupPath)
 
-      fs.writeFileSync(configPath, JSON.stringify(rawConfig, null, 2) + "\n", "utf-8")
+      fs.writeFileSync(configPath, JSON.stringify(migrated, null, 2) + "
+", "utf-8")
       log(`Migrated config file: ${configPath} (backup: ${backupPath})`)
     } catch (err) {
       log(`Failed to write migrated config to ${configPath}:`, err)
     }
   }
 
-  return needsWrite
+  return changed
 }
