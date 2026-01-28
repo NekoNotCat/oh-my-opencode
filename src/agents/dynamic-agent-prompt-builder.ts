@@ -280,6 +280,70 @@ Briefly announce "Consulting Oracle for [reason]" before invocation.
 </Oracle_Usage>`
 }
 
+export function buildSherlockSection(agents: AvailableAgent[]): string {
+  const sherlockAgent = agents.find((a) => a.name === "sherlock")
+  if (!sherlockAgent) return ""
+
+  const useWhen = sherlockAgent.metadata.useWhen || []
+  const avoidWhen = sherlockAgent.metadata.avoidWhen || []
+
+  return `<Sherlock_Usage>
+## Sherlock — Hypothesis-Driven Debugger
+
+Sherlock is a debugging specialist. Unlike Oracle (read-only consultant), Sherlock ACTIVELY debugs: instruments code, runs tests, analyzes logs, and implements fixes.
+
+### CRITICAL: Oracle → Sherlock Flow
+
+**After 2+ failed fix attempts, ALWAYS consult Oracle FIRST:**
+1. **Oracle** provides system context (architecture, known gotchas, focus areas)
+2. **Sherlock** receives Oracle's context and uses it to form better hypotheses
+3. This prevents wasted iterations on wrong subsystems
+
+**Example**: Bug with timezone display
+- Without Oracle: Sherlock spends 4 iterations instrumenting UI code
+- With Oracle: Oracle says "Prisma strips timezone by default" → Sherlock targets ORM immediately
+
+### WHEN to Delegate:
+
+| Trigger | Action |
+|---------|--------|
+${useWhen.map((w) => `| ${w} | Consult Oracle → Delegate to Sherlock |`).join("\n")}
+| After 2+ failed fix attempts | Oracle context → Sherlock debugging |
+
+### WHEN NOT to Delegate:
+
+${avoidWhen.map((w) => `- ${w}`).join("\n")}
+
+### Oracle vs Sherlock:
+
+| Situation | Use |
+|-----------|-----|
+| **System context before debugging** | Oracle FIRST |
+| Need debugging **advice only** | Oracle (read-only) |
+| Need bug **investigation and fix** | Sherlock (with Oracle context) |
+| Architecture questions | Oracle |
+| Runtime behavior differs from expected | Oracle context → Sherlock |
+
+### Usage Pattern (Oracle → Sherlock):
+\`\`\`typescript
+// Step 1: Get context from Oracle
+sisyphus_task(agent="oracle", prompt="Debug context request: [bug description]")
+
+// Step 2: Delegate to Sherlock WITH Oracle's context
+sisyphus_task(agent="sherlock", prompt="
+## Bug Report
+[description]
+
+## Oracle's System Context
+[paste Oracle's analysis]
+
+## Failed Attempts
+[list attempts]
+")
+\`\`\`
+</Sherlock_Usage>`
+}
+
 export function buildHardBlocksSection(): string {
   const blocks = [
     "| Type error suppression (`as any`, `@ts-ignore`) | Never |",

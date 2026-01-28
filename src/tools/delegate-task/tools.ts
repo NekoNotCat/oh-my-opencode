@@ -30,6 +30,62 @@ function parseModelString(model: string): { providerID: string; modelID: string 
   return undefined
 }
 
+/**
+ * Extract partial response text from a session messages result.
+ * Handles error results and non-array responses gracefully.
+ */
+function extractPartialResponseText(
+  messagesResult: unknown
+): string {
+  // Guard against error result or non-array response
+  if (
+    messagesResult &&
+    typeof messagesResult === "object" &&
+    "error" in messagesResult
+  ) {
+    return ""
+  }
+
+  const data = (messagesResult as { data?: unknown }).data ?? messagesResult
+  if (!Array.isArray(data)) {
+    return ""
+  }
+
+  const messages = data as Array<{
+    info?: { role?: string; time?: { created?: number } }
+    parts?: Array<{ type?: string; text?: string }>
+  }>
+
+  const assistantMessages = messages
+    .filter((m) => m.info?.role === "assistant")
+    .sort((a, b) => (b.info?.time?.created ?? 0) - (a.info?.time?.created ?? 0))
+
+  const lastMessage = assistantMessages[0]
+  if (!lastMessage?.parts) {
+    return ""
+  }
+
+  return (
+    lastMessage.parts
+      .filter((p) => p.type === "text" || p.type === "reasoning")
+      .map((p) => p.text ?? "")
+      .filter(Boolean)
+      .join("\n") ?? ""
+  )
+}
+
+/**
+ * Format partial response text for display in timeout messages.
+ */
+function formatPartialResponse(partialText: string): string {
+  if (!partialText) {
+    return "No partial response captured."
+  }
+  const truncated = partialText.slice(0, 2000)
+  const suffix = partialText.length > 2000 ? "\n\n(truncated)" : ""
+  return `---\n\n**Partial response:**\n\n${truncated}${suffix}`
+}
+
 function getMessageDir(sessionID: string): string | null {
   if (!existsSync(MESSAGE_STORAGE)) return null
 
@@ -435,6 +491,28 @@ Use \`background_output\` with task_id="${task.id}" to check progress.`
             stablePolls = 0
             lastMsgCount = currentMsgCount
           }
+        }
+
+        // Check if we hit the 60s timeout for resume
+        if (Date.now() - pollStart >= 60000) {
+          log("[sisyphus_task] Resume poll timeout reached", { sessionID: args.resume, lastMsgCount, stablePolls })
+          
+          if (toastManager) {
+            toastManager.removeTask(taskId)
+          }
+
+          // Try to fetch any partial response
+          const partialResult = await client.session.messages({ path: { id: args.resume } })
+          const partialText = extractPartialResponseText(partialResult)
+
+          const duration = formatDuration(startTime)
+          return `⏱️ Resume timed out after ${duration} (max 60 seconds).
+
+Session ID: ${args.resume}
+
+The resumed session did not complete within the time limit.
+
+${formatPartialResponse(partialText)}`
         }
 
         const messagesResult = await client.session.messages({
